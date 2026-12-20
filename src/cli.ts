@@ -140,15 +140,6 @@ async function main() {
   );
   console.log(`snippet ${(Buffer.byteLength(snippet) / 1024).toFixed(1)} KiB${clip ? ` (copied via ${clip})` : ""}`);
   console.log(`  ${snipPath}\n  ${prevPath}`);
-  console.log(
-    [
-      "",
-      "1. Open https://halfandhalf.art",
-      '2. Open DevTools console (Firefox: type "allow pasting" first)',
-      "3. Paste the snippet and press Enter",
-      '4. Click "Draw with a Stranger"',
-    ].join("\n"),
-  );
 }
 
 await main();
