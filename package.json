@@ -1,0 +1,13 @@
+{
+  "name": "halfdraw",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "draw": "bun src/cli.ts",
+    "test": "bun test",
+    "mock": "bun test/mock-server.ts"
+  },
+  "dependencies": {
+    "jimp": "^2.3.1"
+  }
+}
