@@ -11,12 +11,12 @@ function median(a: number[]): number {
   return a[a.length >> 1];
 }
 
-export async function loadFitted(path: string, fit: "contain" | "cover"): Promise<Fitted> {
+export async function loadFitted(input: string | Buffer, fit: "contain" | "cover"): Promise<Fitted> {
   let im: any;
   try {
-    im = await Jimp.read(path);
+    im = await Jimp.read(input);
   } catch (e: any) {
-    throw new Error(`cannot read image: ${path}: ${e?.message ?? e}`);
+    throw new Error(`cannot read image: ${typeof input === "string" ? input : "clipboard"}: ${e?.message ?? e}`);
   }
   const iw: number = im.bitmap.width;
   const ih: number = im.bitmap.height;

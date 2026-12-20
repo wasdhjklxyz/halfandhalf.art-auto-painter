@@ -29,6 +29,8 @@ After changing `package.json` or `bun.lock`, set `outputHash` in `flake.nix` to 
 bun run draw path/to/photo.jpg
 ```
 
+Omit the path to use an image copied to the clipboard: `bun run draw` (needs `wl-paste`, `xclip` or `pngpaste`; output is named `out/clipboard.*`).
+
 This writes `out/<name>.drawer.js` (the snippet, also copied to the clipboard when `wl-copy`, `xclip` or `pbcopy` is available) and `out/<name>.preview.html` (open it in a browser to see the result).
 
 Then:

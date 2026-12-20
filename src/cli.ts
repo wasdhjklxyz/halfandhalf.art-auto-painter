@@ -1,13 +1,15 @@
 import { parseArgs } from "node:util";
 import { mkdir } from "node:fs/promises";
 import { basename as pbase, extname, join } from "node:path";
+import { readClipboardImage } from "./clipboard";
 import { emitPreview, emitSnippet } from "./emit";
 import { loadFitted } from "./image";
 import { renderStrokes, psnr } from "./render";
 import { MAX_TOTAL } from "./strokes";
 import { vectorize } from "./vectorize";
 
-const USAGE = `usage: bun run draw <image> [flags]
+const USAGE = `usage: bun run draw [image] [flags]
+  (no image)                 use the image on the clipboard (needs wl-paste, xclip or pngpaste)
   --style both|lines|color   color = photo-faithful painting, both = painting + outlines (default color)
   --detail F                 line-art density, 0.01-0.3 (default 0.06)
   --fit contain|cover        contain = whole image, cover = fill 4:5 (default contain)
@@ -90,8 +92,8 @@ async function main() {
     die(`${e.message}\n${USAGE}`);
   }
   const { values: v, positionals } = parsed;
-  if (positionals.length !== 1) die(USAGE);
-  const file = positionals[0];
+  if (positionals.length > 1) die(USAGE);
+  const file = positionals[0] as string | undefined;
 
   const style = oneOf("style", v.style!, ["both", "lines", "color"]) as "both" | "lines" | "color";
   const detail = num("detail", v.detail!, 0.01, 0.3, false);
@@ -107,7 +109,7 @@ async function main() {
 
   let img;
   try {
-    img = await loadFitted(file, fit);
+    img = await loadFitted(file ?? (await readClipboardImage()), fit);
   } catch (e: any) {
     die(e.message, 1);
   }
@@ -121,7 +123,7 @@ async function main() {
   const snippet = await emitSnippet(strokes, { once: !v.repeat, done: !!v.done });
   const preview = emitPreview(strokes);
 
-  const name = pbase(file, extname(file));
+  const name = file ? pbase(file, extname(file)) : "clipboard";
   await mkdir(v.out!, { recursive: true });
   const snipPath = join(v.out!, `${name}.drawer.js`);
   const prevPath = join(v.out!, `${name}.preview.html`);
