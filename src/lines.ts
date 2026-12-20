@@ -315,10 +315,8 @@ function spacing(p: number[], minDist: number): number[] {
   return out;
 }
 
-export function extractLines(rgba: Uint8ClampedArray, opts: Partial<LineOpts> = {}): number[][] {
-  const detail = opts.detail ?? 0.06;
-  const minLen = opts.minLen ?? 12;
-  const mask = cannyMask(rgba, detail);
+// Skeleton of a binary mask as simplified polylines (grid px), longest first. Consumes `mask`.
+export function maskToPolylines(mask: Uint8Array, minLen = 12): number[][] {
   thin(mask);
   deStair(mask);
   const raw = trace(mask);
@@ -336,4 +334,8 @@ export function extractLines(rgba: Uint8ClampedArray, opts: Partial<LineOpts> = 
   }
   res.sort((a, b) => b.len - a.len);
   return res.map((r) => r.pts);
+}
+
+export function extractLines(rgba: Uint8ClampedArray, opts: Partial<LineOpts> = {}): number[][] {
+  return maskToPolylines(cannyMask(rgba, opts.detail ?? 0.06), opts.minLen ?? 12);
 }

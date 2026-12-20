@@ -1,4 +1,5 @@
 import { Jimp } from "jimp";
+import { knockoutBlack } from "./knockout";
 import { GRID_H, GRID_W } from "./strokes";
 
 export interface Fitted {
@@ -11,18 +12,19 @@ function median(a: number[]): number {
   return a[a.length >> 1];
 }
 
-export async function loadFitted(input: string | Buffer, fit: "contain" | "cover"): Promise<Fitted> {
+export interface Preprocess {
+  crop: "auto" | "none";
+  posterize: number; // levels per channel, 256 = off
+  knockout: boolean; // whiten a solid black backdrop
+}
+
+export async function loadFitted(input: string | Buffer, fit: "contain" | "cover", pre: Preprocess): Promise<Fitted> {
   let im: any;
   try {
     im = await Jimp.read(input);
   } catch (e: any) {
     throw new Error(`cannot read image: ${typeof input === "string" ? input : "clipboard"}: ${e?.message ?? e}`);
   }
-  const iw: number = im.bitmap.width;
-  const ih: number = im.bitmap.height;
-  const sc = fit === "contain" ? Math.min(GRID_W / iw, GRID_H / ih) : Math.max(GRID_W / iw, GRID_H / ih);
-  const w = Math.max(1, Math.round(iw * sc));
-  const h = Math.max(1, Math.round(ih * sc));
   // Flatten alpha onto white before resizing (avoids dark fringes from premultiplied-less resampling).
   const src: Buffer = im.bitmap.data;
   for (let i = 0; i < src.length; i += 4) {
@@ -34,6 +36,21 @@ export async function loadFitted(input: string | Buffer, fit: "contain" | "cover
       src[i + 3] = 255;
     }
   }
+  if (pre.knockout) knockoutBlack(im);
+  if (pre.crop === "auto") {
+    const bw: number = im.bitmap.width;
+    const bh: number = im.bitmap.height;
+    const m = Math.round(0.03 * Math.min(bw, bh));
+    const r = im.autocropRect({ tolerance: 0.03, cropOnlyFrames: false, leaveBorder: m });
+    // flat or near-empty image: keep the original
+    if (r.w >= 16 && r.h >= 16 && r.w * r.h >= 0.1 * bw * bh) im.crop(r);
+  }
+  if (pre.posterize < 256) im.posterize(pre.posterize);
+  const iw: number = im.bitmap.width;
+  const ih: number = im.bitmap.height;
+  const sc = fit === "contain" ? Math.min(GRID_W / iw, GRID_H / ih) : Math.max(GRID_W / iw, GRID_H / ih);
+  const w = Math.max(1, Math.round(iw * sc));
+  const h = Math.max(1, Math.round(ih * sc));
   im.resize({ w, h });
   const d: Buffer = im.bitmap.data;
 

@@ -49,8 +49,13 @@ Then:
 | `--min-brush Z`, `--max-brush Z` | brush range, 3-56 (thousandths of canvas width) | `4`, `56` |
 | `--line-size Z` | outline pen, 3-56 | `6` |
 | `--line-color #RRGGBB` | outline colour | `#1A120B` |
-| `--detail F` | outline density, 0.01-0.3 | `0.06` |
+| `--detail F` | outline density, 0.01-0.3 (ignored with `--flat`, which traces the drawn ink lines instead) | `0.06` |
 | `--fit contain\|cover` | whole image or fill the 4:5 canvas | `contain` |
+| `--crop auto\|none` | trim flat borders around the subject | `auto` |
+| `--posterize N` | levels per colour channel, 2-256, `256` = off | `256` |
+| `--knockout` | turn a solid black backdrop white, keeping the subject's outline | off |
+| `--svg` | `paths` draws the SVG's shapes directly (exact fills and outlines; falls back to raster when it uses `<use>`, clips, masks, filters, text...), `raster` renders it first | `paths` |
+| `--flat` | fill flat colour regions cleanly (cartoons, logos); best with `--style both` | off |
 | `--bg auto\|none\|#RRGGBB` | background fill | `auto` |
 | `--max-strokes N` | stroke cap, at most 390 | `390` |
 | `--repeat` | stay armed for later rounds | off |

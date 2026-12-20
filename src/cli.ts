@@ -1,18 +1,26 @@
 import { parseArgs } from "node:util";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { basename as pbase, extname, join } from "node:path";
 import { readClipboardImage } from "./clipboard";
 import { emitPreview, emitSnippet } from "./emit";
 import { loadFitted } from "./image";
+import { parseSvg, rasterizeSvg, UnsupportedSvg } from "./svg";
+import { svgStrokes } from "./svgdraw";
 import { renderStrokes, psnr } from "./render";
-import { MAX_TOTAL } from "./strokes";
-import { vectorize } from "./vectorize";
+import { FREE_Z, MAX_TOTAL, UI_Z, hex, parseHex } from "./strokes";
+import { assertInvariants, vectorize } from "./vectorize";
+
 
 const USAGE = `usage: bun run draw [image] [flags]
   (no image)                 use the image on the clipboard (needs wl-paste, xclip or pngpaste)
   --style both|lines|color   color = photo-faithful painting, both = painting + outlines (default color)
   --detail F                 line-art density, 0.01-0.3 (default 0.06)
   --fit contain|cover        contain = whole image, cover = fill 4:5 (default contain)
+  --crop auto|none           trim flat borders around the subject (default auto)
+  --posterize N              levels per colour channel, 2-256, 256 = off (default 256)
+  --svg paths|raster         SVG input: draw the shapes directly (default; falls back to raster if unsupported) or rasterise first
+  --knockout                 turn a solid black backdrop white, keeping the subject's outline
+  --flat                     fill flat colour regions cleanly (cartoons, logos); best with --style both
   --bg auto|none|#RRGGBB     background fill (default auto)
   --line-size Z              line pen, 3-56 thousandths of canvas width (default 6)
   --min-brush Z              smallest painting brush, 3-56 (default 4)
@@ -76,6 +84,11 @@ async function main() {
         style: { type: "string", default: "color" },
         detail: { type: "string", default: "0.06" },
         fit: { type: "string", default: "contain" },
+        crop: { type: "string", default: "auto" },
+        posterize: { type: "string", default: "256" },
+        flat: { type: "boolean", default: false },
+        knockout: { type: "boolean", default: false },
+        svg: { type: "string", default: "paths" },
         bg: { type: "string", default: "auto" },
         "line-size": { type: "string", default: "6" },
         "min-brush": { type: "string", default: "4" },
@@ -98,6 +111,8 @@ async function main() {
   const style = oneOf("style", v.style!, ["both", "lines", "color"]) as "both" | "lines" | "color";
   const detail = num("detail", v.detail!, 0.01, 0.3, false);
   const fit = oneOf("fit", v.fit!, ["contain", "cover"]) as "contain" | "cover";
+  const crop = oneOf("crop", v.crop!, ["auto", "none"]) as "auto" | "none";
+  const posterize = num("posterize", v.posterize!, 2, 256, true);
   const bg = v.bg === "auto" || v.bg === "none" ? v.bg! : color("bg", v.bg!);
   const lineZ = num("line-size", v["line-size"]!, 3, 56, true);
   const minZ = num("min-brush", v["min-brush"]!, 3, 56, true);
@@ -107,21 +122,54 @@ async function main() {
   const lineColor = color("line-color", v["line-color"]!);
   const maxStrokes = num("max-strokes", v["max-strokes"]!, 1, MAX_TOTAL, true);
 
+  const svgMode = oneOf("svg", v.svg!, ["paths", "raster"]);
+  const isSvg = !!file && extname(file).toLowerCase() === ".svg";
+  let svgText = "";
+  if (isSvg) {
+    try {
+      svgText = await readFile(file!, "utf8");
+    } catch (e: any) {
+      die(e.message, 1);
+    }
+  }
   let img;
   try {
-    img = await loadFitted(file ?? (await readClipboardImage()), fit);
+    img = await loadFitted(isSvg ? rasterizeSvg(svgText) : (file ?? (await readClipboardImage())), fit, { crop, posterize, knockout: !!v.knockout });
   } catch (e: any) {
     die(e.message, 1);
   }
   let strokes;
   try {
-    strokes = vectorize(img.rgba, img.bg, { style, detail, bg, lineZ, lineColor, maxStrokes, minZ, maxZ, sizes });
+    let direct = null;
+    if (isSvg && svgMode === "paths") {
+      try {
+        const doc = parseSvg(svgText);
+        if (doc.shapes.length === 0) throw new Error(`${file} has no drawable shapes (the SVG is empty)`);
+        direct = doc;
+      } catch (e) {
+        if (!(e instanceof UnsupportedSvg)) throw e;
+        console.error(`svg: ${e.message} unsupported, rasterising instead`);
+      }
+    }
+    if (direct) {
+      const ladder = (sizes === "ui" ? UI_Z : FREE_Z).filter((z) => z >= minZ && z <= maxZ);
+      const fillBg = bg === "none" ? null : bg === "auto" ? ([255, 255, 255] as [number, number, number]) : parseHex(bg);
+      const room = maxStrokes - (fillBg ? 1 : 0);
+      strokes = [
+        ...(fillBg ? [{ kind: "fill" as const, color: hex(...fillBg), size: 0, pts: [0.5, 0.5] }] : []),
+        ...svgStrokes(direct, { budget: room, ladder, bg: fillBg, fit, crop }),
+      ];
+      assertInvariants(strokes);
+    } else {
+      strokes = vectorize(img.rgba, img.bg, { style, detail, bg, lineZ, lineColor, maxStrokes, minZ, maxZ, sizes, flat: !!v.flat });
+    }
   } catch (e: any) {
     die(e.message, 1);
   }
-  const db = psnr(renderStrokes(strokes), img.rgba);
-  const snippet = await emitSnippet(strokes, { once: !v.repeat, done: !!v.done });
-  const preview = emitPreview(strokes);
+  const all = strokes;
+  const db = psnr(renderStrokes(all), img.rgba);
+  const snippet = await emitSnippet(all, { once: !v.repeat, done: !!v.done });
+  const preview = emitPreview(all);
 
   const name = file ? pbase(file, extname(file)) : "clipboard";
   await mkdir(v.out!, { recursive: true });
@@ -136,7 +184,7 @@ async function main() {
   const painted = strokes.length - fills - lineN;
   const distinct = new Set(strokes.filter((s) => s.kind === "stroke" && (style === "color" || s.color !== lineColor)).map((s) => s.color)).size;
   console.log(
-    `${strokes.length} strokes: ${fills} fill, ${painted} painted (${distinct} colours), ${lineN} line · simulated PSNR ${db.toFixed(1)} dB`,
+    `${all.length} strokes: ${fills} fill, ${painted} painted (${distinct} colours), ${lineN} line · simulated PSNR ${db.toFixed(1)} dB`,
   );
   console.log(`snippet ${(Buffer.byteLength(snippet) / 1024).toFixed(1)} KiB${clip ? ` (copied via ${clip})` : ""}`);
   console.log(`  ${snipPath}\n  ${prevPath}`);
