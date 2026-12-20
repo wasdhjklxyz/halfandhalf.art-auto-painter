@@ -11,6 +11,18 @@ Requires [Bun](https://bun.sh).
 bun install
 ```
 
+## Setup with Nix (no Bun needed)
+
+Run straight from the flake:
+
+```sh
+nix run github:wasdhjklxyz/halfandhalf.art-auto-painter -- path/to/photo.jpg --style both
+```
+
+From a checkout, `nix run . -- path/to/photo.jpg`, or `nix develop` for a shell with Bun (it runs `bun install` on first entry, then `bun run draw ...`, `bun test` as below).
+
+After changing `package.json` or `bun.lock`, set `outputHash` in `flake.nix` to `pkgs.lib.fakeHash`, run `nix build`, and paste the hash from the error.
+
 ## Run
 
 ```sh
