@@ -1,27 +1,31 @@
-import { paintColors } from "./color";
+import { paintPicture } from "./paint";
 import { extractLines } from "./lines";
 import {
-  GRID_H, GRID_W, MAX_POINTS, MAX_TOTAL, SIZES, VALID_SIZES, hex, norm, parseHex, type Stroke,
+  FREE_Z, GRID_H, GRID_W, MAX_POINTS, MAX_TOTAL, UI_Z, hex, nearestUiZ, norm, parseHex, zOf, type Stroke,
 } from "./strokes";
 
 export interface VectorizeOpts {
   style: "both" | "lines" | "color";
-  colors: number;
   detail: number;
   bg: "auto" | "none" | string;
-  lineSize: "fine" | "thin";
+  lineZ: number; // line pen, thousandths of canvas width
   lineColor: string;
   maxStrokes: number;
+  minZ: number;
+  maxZ: number;
+  sizes: "free" | "ui";
 }
 
 export const DEFAULTS: VectorizeOpts = {
-  style: "both",
-  colors: 8,
+  style: "color",
   detail: 0.06,
   bg: "auto",
-  lineSize: "fine",
+  lineZ: 6,
   lineColor: "#1A120B",
   maxStrokes: MAX_TOTAL,
+  minZ: 4,
+  maxZ: 56,
+  sizes: "free",
 };
 
 export function assertInvariants(strokes: Stroke[]): void {
@@ -29,8 +33,13 @@ export function assertInvariants(strokes: Stroke[]): void {
   for (const [i, s] of strokes.entries()) {
     if (s.pts.length < 2 || s.pts.length % 2) throw new Error(`invariant: stroke ${i} has ${s.pts.length} coords`);
     if (s.pts.length / 2 > MAX_POINTS) throw new Error(`invariant: stroke ${i} has > ${MAX_POINTS} points`);
-    if (!VALID_SIZES.includes(s.size)) throw new Error(`invariant: stroke ${i} bad size ${s.size}`);
-    if (s.kind === "stroke" && s.size === 0) throw new Error(`invariant: stroke ${i} size 0`);
+    if (s.kind === "fill") {
+      if (i !== 0) throw new Error(`invariant: fill at index ${i}`);
+      if (s.size !== 0) throw new Error(`invariant: fill size ${s.size}`);
+    } else {
+      const z = zOf(s.size);
+      if (z < 1 || z > 200 || Math.abs(s.size * 1000 - z) >= 1e-9) throw new Error(`invariant: stroke ${i} bad size ${s.size}`);
+    }
     if (!/^#[0-9A-F]{6}$/.test(s.color)) throw new Error(`invariant: stroke ${i} bad color ${s.color}`);
     for (const v of s.pts) if (!(v >= 0 && v <= 1)) throw new Error(`invariant: stroke ${i} coord ${v} out of range`);
   }
@@ -54,17 +63,22 @@ export function vectorize(
     out.push({ kind: "fill", color: hex(bg[0], bg[1], bg[2]), size: 0, pts: [0.5, 0.5] });
     budget--;
   }
-  const colorBudget = opts.style === "color" ? budget : opts.style === "both" ? Math.round(0.55 * budget) : 0;
+  const ladder = (opts.sizes === "ui" ? UI_Z : FREE_Z).filter((z) => z >= opts.minZ && z <= opts.maxZ);
+  if (ladder.length === 0) {
+    throw new Error(`no brush size between --min-brush and --max-brush for --sizes ${opts.sizes}`);
+  }
+  const colorBudget = opts.style === "color" ? budget : opts.style === "both" ? Math.round(0.8 * budget) : 0;
 
-  if (colorBudget > 0) out.push(...paintColors(rgba, { colors: opts.colors, bg, budget: colorBudget }));
+  if (colorBudget > 0) out.push(...paintPicture(rgba, { budget: colorBudget, ladder, bg }));
   if (opts.style !== "color") {
     // lines get whatever the colour layer did not use
     const room = total - out.length;
+    const lineSize = (opts.sizes === "ui" ? nearestUiZ(opts.lineZ) : opts.lineZ) / 1000;
     const lineColor = hex(...parseHex(opts.lineColor));
     for (const pl of extractLines(rgba, { detail: opts.detail }).slice(0, room)) {
       const pts: number[] = [];
       for (let i = 0; i < pl.length; i += 2) pts.push(norm(pl[i], GRID_W), norm(pl[i + 1], GRID_H));
-      out.push({ kind: "stroke", color: lineColor, size: SIZES[opts.lineSize], pts });
+      out.push({ kind: "stroke", color: lineColor, size: lineSize, pts });
     }
   }
   assertInvariants(out);

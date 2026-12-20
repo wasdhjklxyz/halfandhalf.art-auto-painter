@@ -27,9 +27,10 @@ export function emitPreview(strokes: Stroke[]): string {
 const strokes = ${data};
 const cv = document.getElementById("c");
 const ctx = cv.getContext("2d");
-const W = cv.width, H = cv.height;
 ctx.fillStyle = "#FFFEFB";
-ctx.fillRect(0, 0, W, H);
+ctx.fillRect(0, 0, cv.width, cv.height);
+ctx.scale(2, 2); // the app rasterizes into 360x450 and upscales
+const W = 360, H = 450;
 ctx.lineCap = "round";
 ctx.lineJoin = "round";
 for (const s of strokes) {

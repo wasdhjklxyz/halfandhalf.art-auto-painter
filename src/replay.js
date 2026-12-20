@@ -15,6 +15,7 @@ const SEL = {
 };
 const SIZE_LABEL = { 0.012: "Fine brush", 0.022: "Thin brush", 0.036: "Medium brush", 0.056: "Thick brush" };
 const TAG = "[halfdraw]";
+const UI_SIZES = [0.012, 0.022, 0.036, 0.056];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 if (window.__halfDrawer) window.__halfDrawer.disarm();
@@ -35,6 +36,60 @@ function setColor(hex) {
   }
   setter.call(input, hex);
   input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+// Brush size lives in a React useState of the toolbar component (hooks: [color, ..., size]); reach it
+// through the canvas's fiber so any size (not just the four buttons) can be selected.
+let sizeCtl;
+
+function hookAt(fb, idx) {
+  let h = fb.memoizedState;
+  for (let i = 0; h && i < idx; i++) h = h.next;
+  return h || null;
+}
+
+function findSizeCtl(canvas) {
+  const key = Object.keys(canvas).find((k) => k.startsWith("__reactFiber$"));
+  if (!key) return null;
+  for (let f = canvas[key]; f; f = f.return) {
+    if (typeof f.type !== "function") continue;
+    const hooks = [];
+    for (let h = f.memoizedState; h && hooks.length < 8; h = h.next) hooks.push(h);
+    if (
+      hooks.length >= 4 &&
+      /^#[0-9a-f]{6}$/i.test(hooks[1].memoizedState) &&
+      typeof hooks[3].memoizedState === "number" &&
+      typeof hooks[3].queue?.dispatch === "function"
+    ) {
+      const hookSize = (fb) => hookAt(fb, 3)?.memoizedState;
+      return {
+        dispatch: hooks[3].queue.dispatch,
+        has: (z) => [f, f.alternate].some((fb) => fb && hookSize(fb) === z),
+      };
+    }
+  }
+  return null;
+}
+
+async function setSize(canvas, z) {
+  if (sizeCtl === undefined) {
+    sizeCtl = findSizeCtl(canvas);
+    if (!sizeCtl) {
+      console.warn(`${TAG} cannot reach brush-size state; snapping to the app's 4 sizes`);
+    }
+  }
+  if (sizeCtl) {
+    sizeCtl.dispatch(z);
+    const t = performance.now();
+    while (!sizeCtl.has(z)) {
+      if (performance.now() - t > 500) throw new Error("brush size did not apply");
+      await sleep(2);
+    }
+    await sleep(4); // let the toolbar re-render so its pointer handlers hold the new size
+    return;
+  }
+  const nearest = UI_SIZES.reduce((a, b) => (Math.abs(b - z) < Math.abs(a - z) ? b : a));
+  need(`button[aria-label="${SIZE_LABEL[nearest]}"]`).click();
 }
 
 function patchSend() {
@@ -82,7 +137,8 @@ async function drawNow() {
     need(SEL.tray);
     need(SEL.color);
 
-    const cur = { fill: false, size: 0.022, color: null };
+    sizeCtl = undefined; // fibers differ per round
+    const cur = { fill: false, want: 0.022, color: null };
     const t0 = performance.now();
     let nf = 0;
     let ns = 0;
@@ -110,9 +166,9 @@ async function drawNow() {
           cur.fill = false;
           changed = true;
         }
-        if (s.z !== cur.size) {
-          need(`button[aria-label="${SIZE_LABEL[s.z]}"]`).click();
-          cur.size = s.z;
+        if (s.z !== cur.want) {
+          await setSize(canvas, s.z);
+          cur.want = s.z;
           changed = true;
         }
       }

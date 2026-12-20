@@ -1,0 +1,55 @@
+# halfdraw
+
+Turns an image into a console snippet that paints it on halfandhalf.art.
+The CLI converts the picture into brush strokes, and the snippet replays them in the page.
+
+## Setup
+
+Requires [Bun](https://bun.sh).
+
+```sh
+bun install
+```
+
+## Run
+
+```sh
+bun run draw path/to/photo.jpg
+```
+
+This writes `out/<name>.drawer.js` (the snippet, also copied to the clipboard when `wl-copy`, `xclip` or `pbcopy` is available) and `out/<name>.preview.html` (open it in a browser to see the result).
+
+Then:
+
+1. Open https://halfandhalf.art
+2. Open the DevTools console (Firefox: type `allow pasting` first)
+3. Paste the snippet and press Enter
+4. Click "Draw with a Stranger"
+
+## Options
+
+| Flag | Meaning | Default |
+| --- | --- | --- |
+| `--style both\|lines\|color` | `color` paints the photo, `both` adds outlines on top | `color` |
+| `--sizes free\|ui` | `free` uses any brush size, `ui` only the app's 12/22/36/56 | `free` |
+| `--min-brush Z`, `--max-brush Z` | brush range, 3-56 (thousandths of canvas width) | `4`, `56` |
+| `--line-size Z` | outline pen, 3-56 | `6` |
+| `--line-color #RRGGBB` | outline colour | `#1A120B` |
+| `--detail F` | outline density, 0.01-0.3 | `0.06` |
+| `--fit contain\|cover` | whole image or fill the 4:5 canvas | `contain` |
+| `--bg auto\|none\|#RRGGBB` | background fill | `auto` |
+| `--max-strokes N` | stroke cap, at most 390 | `390` |
+| `--repeat` | stay armed for later rounds | off |
+| `--done` | click Done after drawing | off |
+| `--out DIR` | output directory | `out` |
+
+The app redraws every stroke on every pointer event, so drawing time grows with stroke count. If it is slow, lower `--max-strokes`.
+
+Free brush sizes need the snippet to reach the app's React state. If that fails it warns and snaps to the nearest of the four UI sizes.
+
+## Development
+
+```sh
+bun test                        # unit tests
+bun run mock out/<name>.drawer.js   # local mock of the site on http://localhost:8787 (needs the saved site in files/)
+```

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { GRID_H, GRID_W, MAX_TOTAL, parseHex } from "../src/strokes";
+import { psnr, renderStrokes } from "../src/render";
 import { assertInvariants, vectorize } from "../src/vectorize";
 
 function synth(): Uint8ClampedArray {
@@ -75,4 +76,38 @@ test("maxStrokes is honoured", () => {
   const s = vectorize(rgba, WHITE, { style: "both", maxStrokes: 20 });
   assertInvariants(s);
   expect(s.length).toBeLessThanOrEqual(20);
+});
+
+function photo(): Uint8ClampedArray {
+  const px = new Uint8ClampedArray(GRID_W * GRID_H * 4).fill(255);
+  for (let y = 0; y < GRID_H; y++) {
+    for (let x = 0; x < GRID_W; x++) {
+      const o = (y * GRID_W + x) * 4;
+      let r = (x / GRID_W) * 200 + 30;
+      let g = (y / GRID_H) * 200 + 20;
+      let b = ((x + y) / (GRID_W + GRID_H)) * 200 + 30;
+      if (Math.hypot(x - 120, y - 300) < 50) r = g = b = 25;
+      if (x >= 250 && x < 280 && y >= 80 && y < 110) {
+        const on = (Math.floor((x - 250) / 2) + Math.floor((y - 80) / 2)) % 2 === 0;
+        r = g = b = on ? 20 : 235;
+      }
+      px[o] = r; px[o + 1] = g; px[o + 2] = b;
+    }
+  }
+  return px;
+}
+
+test("painted result approximates a smooth picture", () => {
+  const img = photo();
+  const s = vectorize(img, [128, 128, 128], { style: "color" });
+  assertInvariants(s);
+  expect(psnr(renderStrokes(s), img)).toBeGreaterThanOrEqual(psnr(renderStrokes([s[0]]), img) + 6);
+});
+
+test('sizes:"ui" uses only the app\'s four sizes; free uses finer ones', () => {
+  const img = photo();
+  const ui = vectorize(img, [128, 128, 128], { style: "color", sizes: "ui" });
+  for (const st of ui) expect([0, 0.012, 0.022, 0.036, 0.056]).toContain(st.size);
+  const free = vectorize(img, [128, 128, 128], { style: "color", sizes: "free" });
+  expect(free.some((st) => st.size > 0 && st.size < 0.012)).toBe(true);
 });

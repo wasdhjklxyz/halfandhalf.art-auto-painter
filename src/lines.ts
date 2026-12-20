@@ -11,7 +11,7 @@ const N8: readonly (readonly [number, number])[] = [
   [-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0],
 ];
 
-function gaussBlur(src: Float32Array, sigma: number, radius: number): Float32Array {
+export function gaussBlur(src: Float32Array, sigma: number, radius: number): Float32Array {
   const k = new Float32Array(2 * radius + 1);
   let sum = 0;
   for (let i = -radius; i <= radius; i++) {
